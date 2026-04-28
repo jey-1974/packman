@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>수학유령 팩맨 - 이차방정식 & 방향회전</title>
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #111;
+            color: white;
+            font-family: '맑은 고딕', sans-serif;
+            margin: 0;
+            padding: 20px;
+        }
+        h1 { margin-bottom: 10px; }
+        #info {
+            display: flex;
+            gap: 30px;
+            font-size: 20px;
+            font-weight: bold;
+            margin-bottom: 15px;
+        }
+        #gameContainer {
+            position: relative;
+            width: 400px;
+            height: 400px;
+        }
+        canvas {
+            border: 4px solid #fff;
+            border-radius: 10px;
+            transition: background-color 1s ease-in-out; 
+            box-shadow: 0 0 20px rgba(255, 255, 255, 0.2);
+            background-color: #1a1a2e;
+        }
+        
+        /* 퀴즈 모달창 스타일 */
+        #quizModal {
+            display: none;
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background-color: rgba(0, 0, 0, 0.85);
+            border-radius: 10px;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            z-index: 10;
+        }
+        #quizModal h2 { color: #ff4757; margin-top: 0; }
+        #equation {
+            font-size: 28px;
+            font-weight: bold;
+            color: #ffde00;
+            margin: 20px 0;
+        }
+        #quizAnswer {
+            font-size: 18px;
+            padding: 5px;
+            width: 80px;
+            text-align: center;
+            margin-bottom: 15px;
+        }
+        #submitAnswer {
+            padding: 8px 16px;
+            font-size: 16px;
+            background-color: #ff4757;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        #submitAnswer:hover { background-color: #ff6b81; }
+
+        .instructions {
+            margin-top: 20px;
+            color: #aaa;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>👻 수학유령 팩맨</h1>
+    <div id="info">
+        <span id="levelDisplay">단계: 1 / 10</span>
+        <span id="scoreDisplay">점수: 0</span>
+    </div>
+    
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="400" height="400"></canvas>
+        
+        <div id="quizModal">
+            <h2>유령의 퀴즈!</h2>
+            <p>목숨을 구하려면 다음<br>이차방정식의 해를 하나 입력하세요.</p>
+            <div id="equation">x² - 3x + 2 = 0</div>
+            <input type="number" id="quizAnswer" placeholder="정답" autocomplete="off" />
+            <button id="submitAnswer">부활하기</button>
+        </div>
+    </div>
+
+    <div class="instructions">
+        <p>방향키(← ↑ → ↓)를 사용하여 이동하세요.</p>
+        <p>수학 유령에게 잡히면 이차방정식을 풀어야 살아날 수 있습니다!</p>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const levelDisplay = document.getElementById('levelDisplay');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        
+        const quizModal = document.getElementById('quizModal');
+        const equationDisplay = document.getElementById('equation');
+        const quizAnswerInput = document.getElementById('quizAnswer');
+        const submitAnswerBtn = document.getElementById('submitAnswer');
+
+        let level = 1;
+        let score = 0;
+        let isGameOver = false;
+        let isPaused = false; 
+        let currentQuizRoots = []; 
+
+        const backgrounds = [
+            '#1a1a2e', '#16213e', '#0f3460', '#2d4059', '#393e46', 
+            '#2c3e50', '#4a1c40', '#5c2a4d', '#721c24', '#4a0e17'
+        ];
+        const mathSymbols = ['π', '√', '∫', '∑', '∞', 'θ', 'Δ', 'Ω', 'α', 'β'];
+
+        // pacman 객체에 angle 속성 추가 (기본 0: 오른쪽)
+        let pacman = { x: 200, y: 200, size: 13, speed: 3, dx: 0, dy: 0, angle: 0 };
+        let ghosts = [];
+        let pellets = [];
+
+        function generateQuadraticEquation() {
+            let r1 = Math.floor(Math.random() * 11) - 5;
+            let r2 = Math.floor(Math.random() * 11) - 5;
+
+            let b = -(r1 + r2);
+            let c = r1 * r2;
+
+            let eqStr = "x²";
+            
+            if (b === 1) eqStr += " + x";
+            else if (b === -1) eqStr += " - x";
+            else if (b > 0) eqStr += ` + ${b}x`;
+            else if (b < 0) eqStr += ` - ${Math.abs(b)}x`;
+
+            if (c > 0) eqStr += ` + ${c}`;
+            else if (c < 0) eqStr += ` - ${Math.abs(c)}`;
+
+            eqStr += " = 0";
+
+            return { text: eqStr, roots: [r1, r2] };
+        }
+
+        function initLevel() {
+            canvas.style.backgroundColor = backgrounds[level - 1];
+            pacman.x = 200; pacman.y = 200;
+            pacman.dx = 0; pacman.dy = 0;
+            pacman.angle = 0; // 레벨 시작 시 다시 오른쪽을 바라보게 초기화
+
+            spawnGhosts();
+
+            pellets = [];
+            const pelletCount = 20 + (level * 5);
+            for(let i = 0; i < pelletCount; i++) {
+                pellets.push({
+                    x: Math.random() * 360 + 20,
+                    y: Math.random() * 360 + 20,
+                    size: 4
+                });
+            }
+        }
+
+        function spawnGhosts() {
+            ghosts = [];
+            const ghostCount = level + 2; 
+            for(let i = 0; i < ghostCount; i++) {
+                let gx, gy;
+                do {
+                    gx = Math.random() * 360 + 20;
+                    gy = Math.random() * 360 + 20;
+                } while(Math.hypot(gx - pacman.x, gy - pacman.y) < 150);
+
+                ghosts.push({
+                    x: gx, y: gy, size: 14,
+                    speed: 0.5 + (level * 0.25),
+                    symbol: mathSymbols[Math.floor(Math.random() * mathSymbols.length)]
+                });
+            }
+        }
+
+        // 방향키 조작 시 팩맨의 바라보는 각도(angle) 업데이트
+        window.addEventListener('keydown', e => {
+            if(isPaused) return; 
+
+            if(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+                e.preventDefault();
+            }
+            if(e.key === 'ArrowUp') { 
+                pacman.dx = 0; pacman.dy = -pacman.speed; 
+                pacman.angle = -Math.PI / 2; // 위쪽
+            }
+            if(e.key === 'ArrowDown') { 
+                pacman.dx = 0; pacman.dy = pacman.speed; 
+                pacman.angle = Math.PI / 2; // 아래쪽
+            }
+            if(e.key === 'ArrowLeft') { 
+                pacman.dx = -pacman.speed; pacman.dy = 0; 
+                pacman.angle = Math.PI; // 왼쪽
+            }
+            if(e.key === 'ArrowRight') { 
+                pacman.dx = pacman.speed; pacman.dy = 0; 
+                pacman.angle = 0; // 오른쪽
+            }
+        });
+
+        function checkAnswer() {
+            let userAnswer = parseInt(quizAnswerInput.value);
+            
+            if(currentQuizRoots.includes(userAnswer)) {
+                alert("정답입니다! 유령들이 놀라서 멀리 도망갑니다.");
+                quizModal.style.display = 'none';
+                spawnGhosts(); 
+                isPaused = false; 
+                requestAnimationFrame(update);
+            } else {
+                let rootStr = currentQuizRoots[0] === currentQuizRoots[1] 
+                    ? currentQuizRoots[0] 
+                    : `${currentQuizRoots[0]} 또는 ${currentQuizRoots[1]}`;
+                alert(`틀렸습니다! 정답은 [ ${rootStr} ] 였습니다.\n최종 점수: ${score}점`);
+                document.location.reload();
+            }
+        }
+
+        submitAnswerBtn.addEventListener('click', checkAnswer);
+        quizAnswerInput.addEventListener('keydown', e => {
+            if(e.key === 'Enter') checkAnswer();
+        });
+
+        // 팩맨 그리기 로직 (회전 적용)
+        function drawPacman() {
+            ctx.beginPath();
+            let mouthOffset = (Math.sin(Date.now() / 150) + 1) * 0.15; 
+            
+            // 기본 입 모양(오른쪽 기준)에 현재 방향 각도(pacman.angle)를 더해줍니다.
+            let startAngle = (0.2 - mouthOffset) * Math.PI + pacman.angle;
+            let endAngle = (1.8 + mouthOffset) * Math.PI + pacman.angle;
+            
+            ctx.arc(pacman.x, pacman.y, pacman.size, startAngle, endAngle);
+            ctx.lineTo(pacman.x, pacman.y);
+            ctx.fillStyle = '#ffde00';
+            ctx.fill();
+            ctx.closePath();
+        }
+
+        function drawGhosts() {
+            ghosts.forEach(g => {
+                ctx.fillStyle = '#ff4757';
+                ctx.beginPath();
+                ctx.arc(g.x, g.y, g.size, Math.PI, 0);
+                ctx.lineTo(g.x + g.size, g.y + g.size);
+                ctx.lineTo(g.x + g.size/3, g.y + g.size - 4);
+                ctx.lineTo(g.x - g.size/3, g.y + g.size);
+                ctx.lineTo(g.x - g.size, g.y + g.size - 4);
+                ctx.closePath();
+                ctx.fill();
+
+                ctx.fillStyle = 'white';
+                ctx.font = '14px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(g.symbol, g.x, g.y);
+            });
+        }
+
+        function drawPellets() {
+            ctx.fillStyle = '#ffffff';
+            pellets.forEach(p => {
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        function update() {
+            if(isGameOver || isPaused) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            pacman.x += pacman.dx;
+            pacman.y += pacman.dy;
+
+            if(pacman.x < -pacman.size) pacman.x = canvas.width + pacman.size;
+            if(pacman.x > canvas.width + pacman.size) pacman.x = -pacman.size;
+            if(pacman.y < -pacman.size) pacman.y = canvas.height + pacman.size;
+            if(pacman.y > canvas.height + pacman.size) pacman.y = -pacman.size;
+
+            ghosts.forEach(g => {
+                let dx = pacman.x - g.x;
+                let dy = pacman.y - g.y;
+                let distance = Math.hypot(dx, dy);
+                
+                if(distance > 0) {
+                    g.x += (dx / distance) * g.speed;
+                    g.y += (dy / distance) * g.speed;
+                }
+
+                if(distance < pacman.size + g.size - 4) {
+                    isPaused = true; 
+                    
+                    let quiz = generateQuadraticEquation();
+                    currentQuizRoots = quiz.roots;
+                    equationDisplay.innerText = quiz.text;
+                    
+                    quizAnswerInput.value = '';
+                    quizModal.style.display = 'flex'; 
+                    quizAnswerInput.focus();
+                }
+            });
+
+            pellets = pellets.filter(p => {
+                const dist = Math.hypot(p.x - pacman.x, p.y - pacman.y);
+                if(dist < pacman.size + p.size) {
+                    score += 10;
+                    scoreDisplay.innerText = `점수: ${score}`;
+                    return false; 
+                }
+                return true;
+            });
+
+            if(pellets.length === 0) {
+                if(level >= 10) {
+                    isGameOver = true;
+                    setTimeout(() => {
+                        alert(`🎉 축하합니다! 10단계를 모두 클리어했습니다!\n최종 점수: ${score}점`);
+                        document.location.reload();
+                    }, 50);
+                } else {
+                    level++;
+                    levelDisplay.innerText = `단계: ${level} / 10`;
+                    initLevel(); 
+                }
+            }
+
+            drawPellets();
+            drawPacman();
+            drawGhosts();
+
+            requestAnimationFrame(update);
+        }
+
+        initLevel();
+        update();
+    </script>
+</body>
+</html>
